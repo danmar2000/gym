@@ -367,7 +367,7 @@ function WeightSheet({ tpl, slot, onClose }: { tpl: Template; slot: Slot; onClos
           <div className="field"><label>Weight</label><NumInput value={initW} onChange={setInitW} /></div>
           <div className="field"><label>Expected reps</label><NumInput value={initR} onChange={setInitR} /></div>
         </div>
-        <button className="btn block" onClick={() => { update((d) => { d.tracks[tid] = { ...d.tracks[tid], initialWeight: initW, initialReps: initR }; }); onClose(); }}>Save starting point</button>
+        <button className="btn block" onClick={() => { update((d) => { d.tracks[tid] = { ...d.tracks[tid], initialWeight: initW, initialReps: initR, source: undefined }; }); onClose(); }}>Save starting point</button>
       </div>
     </Sheet>
   );

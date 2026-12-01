@@ -1,6 +1,9 @@
 import { useRef, useState } from 'react';
 import type { Equipment } from '../engine/types';
 import { EXAMPLE_GOALS, LIFT_NAMES } from '../data/defaults';
+import { liftName } from '../data/derive';
+import { KEY_LIFTS, seedTracks } from '../data/seed';
+import { fmtLoad } from '../engine/progression';
 import { uid } from '../data/derive';
 import { trackId } from '../data/model';
 import { importJson, update, useAppState } from '../data/store';
@@ -13,13 +16,15 @@ export function Onboarding() {
   const [step, setStep] = useState(0);
   const [bw, setBw] = useState<number | undefined>(undefined);
   const [inc, setInc] = useState(st.settings.increments);
-  const [weights, setWeights] = useState<Record<string, { w?: number; r?: number }>>(() => {
-    const init: Record<string, { w?: number; r?: number }> = {};
-    for (const t of st.templates) for (const s of t.slots) {
-      if (st.exercises[s.exerciseId]?.loadType === 'bodyweight') init[trackId(t.id, s.exerciseId)] = { w: 0 };
-    }
-    return init;
-  });
+  const [refs, setRefs] = useState<Record<string, { w?: number; r?: number }>>({});
+  const seeded = seedTracks(
+    st.templates,
+    st.exercises,
+    Object.fromEntries(Object.entries(refs).map(([k, v]) => [k, v.w != null && v.r ? { weight: v.w, reps: v.r } : undefined])),
+    bw ?? st.settings.bodyWeight,
+    (ex) => ex.increment ?? inc[ex.equipment] ?? 2.5,
+    (lift) => liftName(st, lift),
+  );
   const [goals, setGoals] = useState<DraftGoal[]>(EXAMPLE_GOALS.map((g) => ({ ...g, on: false })));
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -28,9 +33,7 @@ export function Onboarding() {
       d.settings.bodyWeight = bw ?? d.settings.bodyWeight;
       d.settings.increments = inc;
       d.bodyWeightLog = [{ date: new Date().toISOString().slice(0, 10), weight: d.settings.bodyWeight }];
-      for (const [tid, v] of Object.entries(weights)) {
-        if (v.w != null) d.tracks[tid] = { ...d.tracks[tid], initialWeight: v.w, initialReps: v.r };
-      }
+      for (const [tid, v] of Object.entries(seeded)) d.tracks[tid] = { ...d.tracks[tid], ...v };
       const now = new Date().toISOString();
       d.goals = goals.filter((g) => g.on && g.weight && g.reps).map((g) => ({
         id: uid(), lift: g.lift, weight: g.weight!, reps: g.reps!, targetDate: g.targetDate || undefined, createdAt: now,
@@ -39,7 +42,9 @@ export function Onboarding() {
     });
   };
 
-  const missing = st.templates.flatMap((t) => t.slots.map((s) => trackId(t.id, s.exerciseId))).filter((tid) => weights[tid]?.w == null).length;
+  const allTracks = st.templates.flatMap((t) => t.slots.map((s) => trackId(t.id, s.exerciseId)));
+  const missing = allTracks.filter((tid) => !seeded[tid]).length;
+  const [preview, setPreview] = useState(false);
 
   return (
     <div style={{ paddingBottom: 100 }}>
@@ -80,32 +85,50 @@ export function Onboarding() {
 
       {step === 1 ? (
         <div>
-          <h1>Starting weights</h1>
-          <p className="muted small">No max testing. Enter a weight you can lift for the reps shown with 1–2 reps in reserve, and how many reps you expect. Heavy and volume days are set separately. For pull-ups, enter added weight (0 = bodyweight).</p>
-          {st.templates.map((t) => (
-            <div key={t.id}>
-              <h2>{t.name}</h2>
-              <div className="card" style={{ padding: '4px 14px' }}>
-                <div className="slot-row faint tiny" style={{ padding: '6px 0 0' }}><span /><span className="center">kg</span><span className="center">reps</span></div>
-                {t.slots.map((s) => {
-                  const ex = st.exercises[s.exerciseId];
-                  const tid = trackId(t.id, s.exerciseId);
-                  const v = weights[tid] ?? {};
-                  return (
-                    <div key={tid} className="slot-row">
-                      <div>
-                        <div style={{ fontWeight: 600, fontSize: 15 }}>{ex?.name}</div>
-                        <div className="faint tiny num">{s.sets} × {s.repMin}–{s.repMax}{ex?.loadType === 'bodyweight' ? ' · added kg' : ''}</div>
-                      </div>
-                      <NumInput ariaLabel={`${t.name} ${ex?.name} weight`} value={v.w} placeholder="kg" onChange={(w) => setWeights({ ...weights, [tid]: { ...v, w } })} />
-                      <NumInput ariaLabel={`${t.name} ${ex?.name} reps`} value={v.r} placeholder={String(s.repMin)} onChange={(r) => setWeights({ ...weights, [tid]: { ...v, r } })} />
+          <h1>Your main lifts</h1>
+          <p className="muted small">Enter a recent set you could do for each lift, e.g. 80 kg × 5. No max testing. Every other starting weight (heavy and volume days, accessories) is worked out from these, on the conservative side. Leave a lift blank if you’re unsure.</p>
+          <div className="card mt" style={{ padding: '4px 14px' }}>
+            <div className="slot-row faint tiny" style={{ padding: '6px 0 0' }}><span /><span className="center">kg</span><span className="center">reps</span></div>
+            {KEY_LIFTS.map((k) => {
+              const v = refs[k.lift] ?? {};
+              return (
+                <div key={k.lift} className="slot-row">
+                  <div>
+                    <div style={{ fontWeight: 600, fontSize: 15 }}>{k.name}</div>
+                    {k.hint !== 'kg' ? <div className="faint tiny">{k.hint}, 0 = bodyweight</div> : null}
+                  </div>
+                  <NumInput ariaLabel={`${k.name} weight`} value={v.w} placeholder={k.placeholder[0]} onChange={(w) => setRefs({ ...refs, [k.lift]: { ...v, w } })} />
+                  <NumInput ariaLabel={`${k.name} reps`} value={v.r} placeholder={k.placeholder[1]} onChange={(r) => setRefs({ ...refs, [k.lift]: { ...v, r } })} />
+                </div>
+              );
+            })}
+          </div>
+          {Object.keys(seeded).length ? (
+            <>
+              <button className="link small mt" onClick={() => setPreview(!preview)}>{preview ? 'Hide' : 'Show'} the starting weights this gives ({Object.keys(seeded).length})</button>
+              {preview ? (
+                <div className="stack">
+                  {st.templates.map((t) => (
+                    <div key={t.id} className="card tight">
+                      <b className="small">{t.name}</b>
+                      {t.slots.map((s) => {
+                        const ex = st.exercises[s.exerciseId];
+                        const sd = seeded[trackId(t.id, s.exerciseId)];
+                        return (
+                          <div key={s.exerciseId} className="row between small" style={{ marginTop: 4 }}>
+                            <span className="muted">{ex?.name}</span>
+                            <span className="num">{sd && ex ? `${fmtLoad(sd.initialWeight!, ex)} × ${s.repMin}` : <span className="faint">set on first workout</span>}</span>
+                          </div>
+                        );
+                      })}
                     </div>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-          {missing ? <p className="faint small mt">{missing} left blank. You can set them on the first workout, or later under Settings → Working weights.</p> : null}
+                  ))}
+                </div>
+              ) : null}
+            </>
+          ) : null}
+          {missing && Object.keys(seeded).length ? <p className="faint small mt">{missing} exercises without an estimate. You’ll set them on your first workout.</p> : null}
+          <p className="faint tiny mt">Everything self-corrects after the first session, because the app always uses the weight you actually lift. You can also adjust under Settings → Working weights.</p>
         </div>
       ) : null}
 

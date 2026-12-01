@@ -30,7 +30,7 @@ export interface RecommendInput {
   /** Smallest available increment for this exercise, in kg. */
   increment: number;
   sessions: TrackSession[];
-  initial?: { weight: number; reps?: number };
+  initial?: { weight: number; reps?: number; /** Lift the start was estimated from. */ source?: string };
   override?: { weight: number; date: string };
   /** Most recent date this lift was trained on any track (e.g. bench on Push B counts for Push A). */
   lastLiftDate?: string;
@@ -151,7 +151,9 @@ export function recommend(input: RecommendInput): Recommendation {
     const r = Math.min(slot.repMax, Math.max(slot.repMin, input.initial?.reps ?? slot.repMin));
     targetReps = fill(slot.sets, r);
     action = 'start';
-    reason = input.initial
+    reason = input.initial?.source
+      ? `Estimated from your ${input.initial.source}, with a couple of reps in reserve. Aim for ${r} reps and adjust the weight on your first set if it feels off.`
+      : input.initial
       ? `Starting weight from your setup. Aim for ${r} reps on every set.`
       : `No starting weight set yet. Adjust it to what you can lift for ${slot.repMin}–${slot.repMax} reps.`;
   } else {

@@ -28,9 +28,13 @@ await page.getByText('Strength Coach').first().waitFor();
 await page.getByPlaceholder('80').fill('82');
 await shot('01-onboarding');
 await page.getByRole('button', { name: 'Continue' }).click();
-const W = { 'Push A Bench Press': 80, 'Push A Overhead Press': 45, 'Push A Lateral Raise': 10, 'Push B Bench Press': 70 };
-for (const [k, v] of Object.entries(W)) await page.getByLabel(`${k} weight`).fill(String(v));
-await page.getByLabel('Push A Bench Press reps').fill('5');
+// One recent set per main lift; everything else is derived. 82.5x5 -> Push A bench starts at 80 kg.
+const R = { 'Bench Press': [82.5, 5], 'Overhead Press': [50, 5], 'Squat': [100, 5] };
+for (const [k, [w, r]] of Object.entries(R)) {
+  await page.getByLabel(`${k} weight`).fill(String(w));
+  await page.getByLabel(`${k} reps`).fill(String(r));
+}
+await page.getByText(/Show the starting weights/).click();
 await shot('02-weights');
 await page.getByRole('button', { name: 'Continue' }).click();
 await page.getByLabel('goal bench').click();
@@ -41,17 +45,15 @@ step('today');
 await page.getByRole('heading', { name: 'Push A' }).waitFor();
 let t = await text();
 assert.match(t, /80 kg/);
-assert.match(t, /Starting weight from your setup/);
+assert.match(t, /Estimated from your Bench Press/);
 await shot('04-today');
 
 step('workout: 4x6 bench, partial OHP, skip laterals');
 await page.getByRole('button', { name: /Start workout/ }).click();
 for (let i = 0; i < 4; i++) {
-  if (i === 0) await page.getByLabel('increase Reps').click(); // 5 -> 6
-  else {
-    // later sets pre-fill target reps (5); bump to 6
-    await page.getByLabel('increase Reps').click();
-  }
+  // each set pre-fills the target (4 reps); bump to 6
+  await page.getByLabel('increase Reps').click();
+  await page.getByLabel('increase Reps').click();
   if (i === 1) await page.getByRole('button', { name: '2', exact: true }).click(); // RIR 2
   await page.getByRole('button', { name: new RegExp(`Log set ${i + 1}`) }).click();
   if (i === 0) await shot('05-logging');

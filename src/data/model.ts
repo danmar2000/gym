@@ -5,6 +5,8 @@ import type { Equipment, ExerciseDef, ProgressionSettings, RecAction, SetLog, Sl
 export interface TrackConfig {
   initialWeight?: number;
   initialReps?: number;
+  /** Set when the starting weight was estimated from another lift during setup. */
+  source?: string;
   /** Manual working-weight override; wins until a newer session exists. */
   override?: { weight: number; date: string };
 }
